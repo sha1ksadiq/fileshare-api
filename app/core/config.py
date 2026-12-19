@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     google_client_secret: str
     session_secret: str
     jwt_secret: str
+    database_url: str
 
 
 settings = Settings()

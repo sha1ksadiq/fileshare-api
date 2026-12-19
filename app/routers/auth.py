@@ -2,9 +2,13 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 from authlib.integrations.starlette_client import OAuth, OAuthError
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db.models import User
+from app.db.session import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -25,16 +29,23 @@ async def login(request: Request):
 
 
 @router.get("/google/callback", name="google_callback")
-async def google_callback(request: Request):
+async def google_callback(request: Request, db: Session = Depends(get_db)):
     try:
         token = await oauth.google.authorize_access_token(request)
     except OAuthError:
         raise HTTPException(status_code=401, detail="Google login failed")
 
-    user = token["userinfo"]
+    info = token["userinfo"]
+    user = db.scalar(select(User).where(User.google_sub == info["sub"]))
+    if user is None:
+        user = User(google_sub=info["sub"], email=info["email"])
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
     now = datetime.now(timezone.utc)
     access_token = jwt.encode(
-        {"sub": user["sub"], "iat": now, "exp": now + timedelta(minutes=15)},
+        {"sub": str(user.id), "iat": now, "exp": now + timedelta(minutes=15)},
         settings.jwt_secret,
         algorithm="HS256",
     )
